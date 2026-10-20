@@ -1,15 +1,18 @@
 //! Memoize assembly states to avoid redundant recursive search.
 
-use std::sync::{
-    atomic::{AtomicUsize, Ordering::{Relaxed}},
-    Arc,
+use std::{
+    sync::{
+        atomic::{AtomicUsize, Ordering::Relaxed},
+        Arc,
+    },
+    usize,
 };
 
 use bit_set::BitSet;
 use clap::ValueEnum;
 use dashmap::DashMap;
 use quick_cache::sync::{Cache as QuickCache, EntryAction, EntryResult};
-
+use quick_cache::Weighter;
 
 use crate::{
     canonize::{canonize, CanonizeMode, Labeling},
@@ -38,7 +41,7 @@ pub struct Cache {
     /// their assembly index upper bounds and match removal order.
     //EDIT: add usage count to cache value
     #[allow(clippy::type_complexity)]
-    cache: Arc<QuickCache<Vec<usize>, (usize, Vec<usize>)>>,
+    cache: Arc<QuickCache<Vec<usize>, (usize, Vec<usize>), ItemWeighter>>,
     /// A parallel-aware map from canonical labelings to canonical IDs. Lists
     /// of these IDs are used as memoization cache keys since usizes are much
     /// faster to hash than canonical labelings.
@@ -51,13 +54,27 @@ pub struct Cache {
     next_id: Arc<AtomicUsize>,
 }
 
+#[derive(Clone)]
+pub struct ItemWeighter;
+
+impl Weighter<Vec<usize>, (usize, Vec<usize>)> for ItemWeighter {
+    fn weight(&self, _key: &Vec<usize>, _value: &(usize, Vec<usize>)) -> u64 {
+        let usize_bytes = std::mem::size_of::<usize>();
+        let key_bytes = _key.len() * usize_bytes;
+        let value_bytes = usize_bytes + _value.1.len() * usize_bytes;
+        let total_bytes = key_bytes + value_bytes;
+        total_bytes as u64
+    }
+}
+
 impl Cache {
     /// Construct a new [`Cache`] with the specified modes.
     pub fn new(memoize_mode: MemoizeMode, canonize_mode: CanonizeMode) -> Self {
+        let max_mem = 10 * 1024 * 1024; //arbitrary limit of 10mb. im not sure what i want here
         Self {
             memoize_mode,
             canonize_mode,
-            cache: Arc::new(QuickCache::new(usize::MAX)),
+            cache: Arc::new(QuickCache::with_weighter(100_000, max_mem, ItemWeighter)),
             labeling_to_id: Arc::new(DashMap::<Labeling, usize>::new()),
             fragment_to_id: Arc::new(DashMap::<BitSet, usize>::new()),
             next_id: Arc::new(AtomicUsize::from(0)),
@@ -117,8 +134,7 @@ impl Cache {
                 if val.0 > state_index || val.1 > *removal_order {
                     val.0 = state_index;
                     val.1 = removal_order.clone();
-                }
-                else {
+                } else {
                     result = true;
                 }
                 EntryAction::Retain(())
@@ -133,7 +149,7 @@ impl Cache {
 
     //just print the cache for debugging
     //CURRENTLY BROKEN ON QUICK_CACHE
-    /* 
+    /*
     pub fn print_cache(&self) {
         let mut usage_counts: Vec<u32> = self.cache.iter().map(|entry| entry.2).collect();
         usage_counts.sort_unstable();
