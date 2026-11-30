@@ -33,7 +33,7 @@ path = "src/lib.rs"
 crate-type = ["rlib","cdylib"]
 
 [profile.release]
-lto = true
+lto = "thin"
 codegen-units = 1
 
 [[bench]]
