@@ -386,6 +386,9 @@ pub fn _index(mol_block: &str) -> PyResult<u32> {
 ///   all such pathways, or `None` (default) to disable pathway reconstruction. Reconstructing
 ///   minimum assembly pathways incurs a 5&ndash;20% runtime overhead; disable for faster assembly
 ///   index calculation.
+/// - `cache_limit`: An `int` limit on the memory usage of the cache in MB. Use `None` (default)
+///   for no limit. This parameter only applies a limit to the size of the memoization cache.
+///   Adding a small overhead will limit the memory usage of the full program in most cases.
 ///
 /// # Python Returns
 ///
@@ -421,7 +424,8 @@ pub fn _index(mol_block: &str) -> PyResult<u32> {
 ///     memoize_str="none",         # Disable memoization.
 ///     kernel_str="none",          # Disable kernelization.
 ///     bound_strs=[],              # Disable bounding.
-///     max_pathways=None)
+///     max_pathways=None,
+///     cache_limit=None)           # Do not limit cache size.
 /// print(f"Assembly Index:  {slow_index}")       # 6
 /// print(f"Matches:         {num_matches}")      # 466
 /// print(f"States Searched: {states_searched}")  # 133814
@@ -435,7 +439,8 @@ pub fn _index(mol_block: &str) -> PyResult<u32> {
 ///     memoize_str="canon-index",  # Enable memoization.
 ///     kernel_str="none",
 ///     bound_strs=["log", "int"],  # Enable some bounds.
-///     max_pathways=None)
+///     max_pathways=None,
+///     cache_limit=None)
 /// print(f"Assembly Index:  {fast_index}")       # 6, unchanged
 /// print(f"Matches:         {num_matches}")      # 466, unchanged
 /// print(f"States Searched: {states_searched}")  # 1607, e.g., but parallelism makes this nondeterministic
@@ -461,7 +466,8 @@ pub fn _index(mol_block: &str) -> PyResult<u32> {
 ///     memoize_str="none",         # Disable memoization.
 ///     kernel_str="none",          # Disable kernelization.
 ///     bound_strs=["log", "int"],  # Enable some bounds.
-///     max_pathways=1)             # Reconstruct one pathway.
+///     max_pathways=1,             # Reconstruct one pathway.
+///     cache_limit=None)           # Do not limit cache size.
 /// print(f"Assembly Index:         {true_index}")       # 6
 /// print(f"Matches:                {num_matches}")      # 466
 /// print(f"States Searched:        {states_searched}")  # 2454
@@ -477,7 +483,8 @@ pub fn _index(mol_block: &str) -> PyResult<u32> {
 ///     memoize_str="none",         # Disable memoization.
 ///     kernel_str="none",          # Disable kernelization.
 ///     bound_strs=["log", "int"],  # Enable some bounds.
-///     max_pathways=1)             # Reconstruct one pathway.
+///     max_pathways=1,             # Reconstruct one pathway.
+///     cache_limit=None)           # Do not limit cache size.
 /// print(f"Assembly Index:         {index_bound}")      # >= 6
 /// print(f"Matches:                {num_matches}")      # 466, unaffected
 /// print(f"States Searched:        {states_searched}")  # <= 2454
@@ -512,7 +519,8 @@ pub fn _index(mol_block: &str) -> PyResult<u32> {
 ///     memoize_str="canon-index",
 ///     kernel_str="none",
 ///     bound_strs=["log", "int"],
-///     max_pathways=1)             # Reconstruct one pathway.
+///     max_pathways=1,             # Reconstruct one pathway.
+///     cache_limit=None)
 /// print(pathways[0])
 ///
 /// # digraph {
