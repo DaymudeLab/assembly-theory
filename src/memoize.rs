@@ -9,6 +9,7 @@ use bit_set::BitSet;
 use clap::ValueEnum;
 use dashmap::DashMap;
 use quick_cache::sync::{Cache as QuickCache, EntryAction, EntryResult};
+use quick_cache::Weighter;
 
 use crate::{
     canonize::{canonize, CanonizeMode, Labeling},
@@ -37,7 +38,7 @@ pub struct Cache {
     /// their assembly index upper bounds and match removal order.
     //EDIT: add usage count to cache value
     #[allow(clippy::type_complexity)]
-    cache: Arc<QuickCache<Vec<usize>, (usize, Vec<usize>)>>,
+    cache: Arc<QuickCache<Vec<usize>, (usize, Vec<usize>), ItemWeighter>>,
     /// A parallel-aware map from canonical labelings to canonical IDs. Lists
     /// of these IDs are used as memoization cache keys since usizes are much
     /// faster to hash than canonical labelings.
@@ -50,18 +51,34 @@ pub struct Cache {
     next_id: Arc<AtomicUsize>,
 }
 
+#[derive(Clone)]
+struct ItemWeighter;
+
+impl Weighter<Vec<usize>, (usize, Vec<usize>)> for ItemWeighter {
+    fn weight(&self, key: &Vec<usize>, val: &(usize, Vec<usize>)) -> u64 {
+        let key_heap = 8 * key.len();
+        let val_heap = 8 * val.1.len();
+        let overhead = 128;
+        (key_heap + val_heap + overhead) as u64
+    }
+}
+
 impl Cache {
     /// Construct a new [`Cache`] with the specified modes.
     pub fn new(memoize_mode: MemoizeMode, canonize_mode: CanonizeMode, mol: &Molecule) -> Self {
         let max_mem = 10 * 1000 * 1000;
 
-        let bytes_per_entry = 116 + std::mem::size_of::<usize>() * mol.graph().edge_count() / 2;
+        let bytes_per_entry = 128 + std::mem::size_of::<usize>() * mol.graph().edge_count() / 2;
         let num_items = max_mem / bytes_per_entry;
 
         Self {
             memoize_mode,
             canonize_mode,
-            cache: Arc::new(QuickCache::new(num_items)),
+            cache: Arc::new(QuickCache::with_weighter(
+                num_items,
+                max_mem as u64,
+                ItemWeighter,
+            )),
             labeling_to_id: Arc::new(DashMap::<Labeling, usize>::new()),
             fragment_to_id: Arc::new(DashMap::<BitSet, usize>::new()),
             next_id: Arc::new(AtomicUsize::from(0)),
