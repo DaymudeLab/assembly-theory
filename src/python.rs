@@ -540,7 +540,7 @@ pub fn _index(mol_block: &str) -> PyResult<u32> {
 /// #
 /// ```
 #[pyfunction(name = "index_search")]
-#[pyo3(signature = (mol_block, timeout=None, canonize_str="tree-nauty", parallel_str="depth-one", memoize_str="canon-index", kernel_str="none", bound_strs=vec!["int".to_string(), "matchable-edges".to_string()], max_pathways=None), text_signature = "(mol_block, timeout=None, canonize_str=\"tree-nauty\", parallel_str=\"depth-one\", memoize_str=\"canon-index\", kernel_str=\"none\", bound_strs=[\"int\", \"matchable-edges\"], max_pathways=None)")]
+#[pyo3(signature = (mol_block, timeout=None, canonize_str="tree-nauty", parallel_str="depth-one", memoize_str="canon-index", kernel_str="none", bound_strs=vec!["int".to_string(), "matchable-edges".to_string()], max_pathways=None, cache_limit=None), text_signature = "(mol_block, timeout=None, canonize_str=\"tree-nauty\", parallel_str=\"depth-one\", memoize_str=\"canon-index\", kernel_str=\"none\", bound_strs=[\"int\", \"matchable-edges\"], max_pathways=None, cache_limit=None)")]
 #[allow(clippy::too_many_arguments)]
 pub fn _index_search(
     mol_block: &str,
@@ -551,6 +551,7 @@ pub fn _index_search(
     kernel_str: &str,
     bound_strs: Vec<String>,
     max_pathways: Option<usize>,
+    cache_limit: Option<usize>,
 ) -> PyResult<(u32, u32, usize, Vec<String>, bool)> {
     // Parse the .mol file contents as a molecule::Molecule.
     let mol = parse_molfile_str(mol_block)?;
@@ -594,6 +595,7 @@ pub fn _index_search(
         kernel_mode,
         &boundlist,
         max_pathways,
+        cache_limit,
     );
 
     // Format assembly pathways as DOT strings.

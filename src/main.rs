@@ -67,6 +67,9 @@ struct Cli {
     /// runtime overhead; disable for faster assembly index calculation.
     #[arg(long)]
     pathways: Option<usize>,
+
+    #[arg(long)]
+    cache_limit: Option<usize>,
 }
 
 #[derive(Args, Debug)]
@@ -129,6 +132,7 @@ fn main() -> Result<()> {
         cli.kernel,
         boundlist,
         cli.pathways,
+        cli.cache_limit,
     );
 
     // Format the assembly index, marking it as an upper bound if search timed out.

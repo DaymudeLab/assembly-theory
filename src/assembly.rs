@@ -528,6 +528,7 @@ pub fn index_search(
     kernel_mode: KernelMode,
     bounds: &[Bound],
     max_pathways: Option<usize>,
+    cache_limit: Option<usize>,
 ) -> (u32, u32, usize, Vec<Pathway>, bool) {
     // Catch not-yet-implemented modes.
     if kernel_mode != KernelMode::None {
@@ -536,7 +537,7 @@ pub fn index_search(
 
     // Create the initial assembly state and memoization cache.
     let state = State::new(mol);
-    let mut cache = Cache::new(memoize_mode, canonize_mode, mol);
+    let mut cache = Cache::new(cache_limit, memoize_mode, canonize_mode, mol);
 
     // Enumerate matches (i.e., pairs of edge-disjoint isomorphic fragments).
     let matches = Matches::new(mol, canonize_mode);
@@ -616,6 +617,7 @@ pub fn index(mol: &Molecule) -> u32 {
         KernelMode::None,
         &[Bound::Int, Bound::MatchableEdges],
         None, // Disable pathway reconstruction.
+        None, // Unlimited memory
     )
     .0
 }

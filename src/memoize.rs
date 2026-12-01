@@ -58,18 +58,28 @@ impl Weighter<Vec<usize>, (usize, Vec<usize>)> for ItemWeighter {
     fn weight(&self, key: &Vec<usize>, val: &(usize, Vec<usize>)) -> u64 {
         let key_heap = 8 * key.len();
         let val_heap = 8 * val.1.len();
-        let overhead = 128;
+        let overhead = 232;
         (key_heap + val_heap + overhead) as u64
     }
 }
 
 impl Cache {
     /// Construct a new [`Cache`] with the specified modes.
-    pub fn new(memoize_mode: MemoizeMode, canonize_mode: CanonizeMode, mol: &Molecule) -> Self {
-        let max_mem = 10 * 1000 * 1000;
+    pub fn new(
+        cache_limit: Option<usize>,
+        memoize_mode: MemoizeMode,
+        canonize_mode: CanonizeMode,
+        mol: &Molecule,
+    ) -> Self {
+        let max_mem = if let Some(mb_limit) = cache_limit {
+            mb_limit * 1_000_000
+        } else {
+            usize::MAX
+        };
 
-        let bytes_per_entry = 128 + std::mem::size_of::<usize>() * mol.graph().edge_count() / 2;
-        let num_items = max_mem / bytes_per_entry;
+        let bytes_per_entry_bound =
+            128 + std::mem::size_of::<usize>() * mol.graph().edge_count() / 2;
+        let num_items = max_mem / bytes_per_entry_bound;
 
         Self {
             memoize_mode,
