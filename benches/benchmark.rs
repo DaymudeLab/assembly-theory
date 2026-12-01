@@ -114,8 +114,11 @@ pub fn bench_bounds(c: &mut Criterion) {
 
                             // Benchmark the search phase.
                             for _ in 0..iters {
-                                let mut cache =
-                                    Cache::new(MemoizeMode::CanonIndex, CanonizeMode::TreeNauty, mol);
+                                let mut cache = Cache::new(
+                                    MemoizeMode::CanonIndex,
+                                    CanonizeMode::TreeNauty,
+                                    mol,
+                                );
                                 let best_index = Arc::new(AtomicUsize::from(edge_count - 1));
                                 let start = Instant::now();
                                 recurse_index_search(
@@ -239,8 +242,11 @@ pub fn bench_removal_orders(c: &mut Criterion) {
 
                             // Benchmark the search phase.
                             for _ in 0..iters {
-                                let mut cache =
-                                    Cache::new(MemoizeMode::CanonIndex, CanonizeMode::TreeNauty, mol);
+                                let mut cache = Cache::new(
+                                    MemoizeMode::CanonIndex,
+                                    CanonizeMode::TreeNauty,
+                                    mol,
+                                );
                                 let best_index = Arc::new(AtomicUsize::from(edge_count - 1));
                                 let start = Instant::now();
                                 recurse_index_search(

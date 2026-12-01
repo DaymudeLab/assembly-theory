@@ -1,18 +1,14 @@
 //! Memoize assembly states to avoid redundant recursive search.
 
-use std::{
-    sync::{
-        atomic::{AtomicUsize, Ordering::Relaxed},
-        Arc,
-    },
-    usize,
+use std::sync::{
+    atomic::{AtomicUsize, Ordering::Relaxed},
+    Arc,
 };
 
 use bit_set::BitSet;
 use clap::ValueEnum;
 use dashmap::DashMap;
 use quick_cache::sync::{Cache as QuickCache, EntryAction, EntryResult};
-use quick_cache::Weighter;
 
 use crate::{
     canonize::{canonize, CanonizeMode, Labeling},
@@ -57,13 +53,15 @@ pub struct Cache {
 impl Cache {
     /// Construct a new [`Cache`] with the specified modes.
     pub fn new(memoize_mode: MemoizeMode, canonize_mode: CanonizeMode, mol: &Molecule) -> Self {
-        let max_mem = 10 * 1024 * 1024; //arbitrary limit of 10 MB
+        let max_mem = 10 * 1000 * 1000;
+
+        let bytes_per_entry = 116 + std::mem::size_of::<usize>() * mol.graph().edge_count() / 2;
+        let num_items = max_mem / bytes_per_entry;
+
         Self {
             memoize_mode,
             canonize_mode,
-            cache: Arc::new(QuickCache::new(
-                max_mem / (mol.graph().edge_count() * std::mem::size_of::<usize>() / 2),
-            )),
+            cache: Arc::new(QuickCache::new(num_items)),
             labeling_to_id: Arc::new(DashMap::<Labeling, usize>::new()),
             fragment_to_id: Arc::new(DashMap::<BitSet, usize>::new()),
             next_id: Arc::new(AtomicUsize::from(0)),
@@ -135,17 +133,4 @@ impl Cache {
         }
         result
     }
-
-    //just print the cache for debugging
-    //CURRENTLY BROKEN ON QUICK_CACHE
-    /*
-    pub fn print_cache(&self) {
-        let mut usage_counts: Vec<u32> = self.cache.iter().map(|entry| entry.2).collect();
-        usage_counts.sort_unstable();
-        println!("====================================");
-        println!("Cache size: {}", self.cache.len());
-        println!("Cache usage counts: {:?}", usage_counts);
-        println!("====================================");
-    }
-    */
 }
