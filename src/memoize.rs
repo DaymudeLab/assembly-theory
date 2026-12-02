@@ -36,7 +36,6 @@ pub struct Cache {
     canonize_mode: CanonizeMode,
     /// A parallel-aware cache mapping keys (lists of usize canonical IDs) to
     /// their assembly index upper bounds and match removal order.
-    //EDIT: add usage count to cache value
     #[allow(clippy::type_complexity)]
     cache: Arc<QuickCache<Vec<usize>, (usize, Vec<usize>), ItemWeighter>>,
     /// A parallel-aware map from canonical labelings to canonical IDs. Lists
@@ -56,8 +55,8 @@ struct ItemWeighter;
 
 impl Weighter<Vec<usize>, (usize, Vec<usize>)> for ItemWeighter {
     fn weight(&self, key: &Vec<usize>, val: &(usize, Vec<usize>)) -> u64 {
-        let key_heap = 8 * key.len();
-        let val_heap = 8 * val.1.len();
+        let key_heap = size_of::<usize>() * key.len();
+        let val_heap = size_of::<usize>() * val.1.len();
         let overhead = 232;
         (key_heap + val_heap + overhead) as u64
     }
@@ -78,7 +77,7 @@ impl Cache {
         };
 
         let bytes_per_entry_bound =
-            128 + std::mem::size_of::<usize>() * mol.graph().edge_count() / 2;
+            232 + std::mem::size_of::<usize>() * mol.graph().edge_count() / 2;
         let num_items = max_mem / bytes_per_entry_bound;
 
         Self {
