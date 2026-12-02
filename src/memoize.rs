@@ -52,13 +52,13 @@ pub struct Cache {
 
 #[derive(Clone)]
 struct ItemWeighter;
+const OVERHEAD: usize = (size_of::<Vec<usize>>() + size_of::<(usize, Vec<usize>)>() + 21) * 3;
 
 impl Weighter<Vec<usize>, (usize, Vec<usize>)> for ItemWeighter {
     fn weight(&self, key: &Vec<usize>, val: &(usize, Vec<usize>)) -> u64 {
         let key_heap = size_of::<usize>() * key.len();
         let val_heap = size_of::<usize>() * val.1.len();
-        let overhead = 232;
-        (key_heap + val_heap + overhead) as u64
+        (key_heap + val_heap + OVERHEAD) as u64
     }
 }
 
