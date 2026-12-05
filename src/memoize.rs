@@ -8,8 +8,10 @@ use std::sync::{
 use bit_set::BitSet;
 use clap::ValueEnum;
 use dashmap::DashMap;
-use quick_cache::sync::{Cache as QuickCache, EntryAction, EntryResult};
-use quick_cache::Weighter;
+use quick_cache::{
+    sync::{Cache as QuickCache, EntryAction, EntryResult},
+    Weighter,
+};
 
 use crate::{
     canonize::{canonize, CanonizeMode, Labeling},
@@ -52,40 +54,44 @@ pub struct Cache {
 
 #[derive(Clone)]
 struct ItemWeighter;
-const OVERHEAD: usize = (size_of::<Vec<usize>>() + size_of::<(usize, Vec<usize>)>() + 21) * 3;
+const ITEM_OVERHEAD: usize = (size_of::<Vec<usize>>() + size_of::<(usize, Vec<usize>)>() + 21) * 3;
 
 impl Weighter<Vec<usize>, (usize, Vec<usize>)> for ItemWeighter {
     fn weight(&self, key: &Vec<usize>, val: &(usize, Vec<usize>)) -> u64 {
         let key_heap = size_of::<usize>() * key.len();
         let val_heap = size_of::<usize>() * val.1.len();
-        (key_heap + val_heap + OVERHEAD) as u64
+        (key_heap + val_heap + ITEM_OVERHEAD) as u64
     }
 }
 
 impl Cache {
-    /// Construct a new [`Cache`] with the specified modes.
+    /// Construct a new [`Cache`] with the specified modes and memory limit in MB (10^6 bytes).
     pub fn new(
         cache_limit: Option<usize>,
         memoize_mode: MemoizeMode,
         canonize_mode: CanonizeMode,
         mol: &Molecule,
     ) -> Self {
-        let max_mem = if let Some(mb_limit) = cache_limit {
-            mb_limit * 1_000_000
-        } else {
-            usize::MAX
-        };
+        // Upper bound the size of a single item in bytes. Besides its cache overhead, each item
+        // consumes heap memory in the form of its two `Vec<usize>`s: its remaining and removed
+        // fragments. These two lists are disjoint and their summed length is never more than half
+        // the number of edges in the graph, since each fragment is at least size two.
+        let max_item_bytes = ITEM_OVERHEAD + size_of::<usize>() * mol.graph().edge_count() / 2;
 
-        let bytes_per_entry_bound =
-            232 + std::mem::size_of::<usize>() * mol.graph().edge_count() / 2;
-        let num_items = max_mem / bytes_per_entry_bound;
+        // Determine the memory limit in bytes. If no limit is given, set the limit to the maximum
+        // weight allowed by `quick_cache`.
+        let mem_limit_bytes: u64 = if let Some(mem_limit_mb) = cache_limit {
+            mem_limit_mb as u64 * 1_000_000
+        } else {
+            u64::MAX
+        };
 
         Self {
             memoize_mode,
             canonize_mode,
             cache: Arc::new(QuickCache::with_weighter(
-                num_items,
-                max_mem as u64,
+                (mem_limit_bytes / (max_item_bytes as u64)) as usize,
+                mem_limit_bytes,
                 ItemWeighter,
             )),
             labeling_to_id: Arc::new(DashMap::<Labeling, usize>::new()),
