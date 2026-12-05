@@ -80,6 +80,7 @@ fn test_reference_dataset(
             kernel_mode,
             bounds,
             None,
+            None,
         );
 
         // Compare calculated assembly index to ground truth.

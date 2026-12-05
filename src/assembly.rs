@@ -313,6 +313,10 @@ pub fn recurse_index_search(
 /// most `max_pathways` such pathways otherwise. Reconstructing minimum assembly pathways incurs a
 /// 5-20% runtime overhead; disable for faster assembly index calculation.
 ///
+/// If `cache_limit` is `None`, memory usage of the memoization cache will be unbounded. Otherwise,
+/// an integer limit in MB can be provided. The total memory usage of the cache is computed by an
+/// estimate, so the limit will not be exact in most cases.
+///
 /// The results returned are:
 /// - The molecule's `u32` assembly index (or an upper bound if timed out).
 /// - The molecule's `u32` number of edge-disjoint isomorphic subgraph pairs.
@@ -358,6 +362,7 @@ pub fn recurse_index_search(
 ///     KernelMode::None,        // Disable kernelization.
 ///     &[],                     // Do not use any bounds.
 ///     None,
+///     None,                    // Do not limit cache size.
 /// );
 /// assert_eq!(slow_index, 6);
 /// assert_eq!(num_matches, 466);
@@ -372,6 +377,7 @@ pub fn recurse_index_search(
 ///     MemoizeMode::CanonIndex,
 ///     KernelMode::None,
 ///     &[Bound::Log, Bound::Int],
+///     None,
 ///     None,
 /// );
 /// assert_eq!(fast_index, 6);
@@ -417,6 +423,7 @@ pub fn recurse_index_search(
 ///     KernelMode::None,          // Disable kernelization.
 ///     &[Bound::Log, Bound::Int], // Enable some bounds.
 ///     Some(1),                   // Reconstuct one pathway.
+///     None,                      // Do not limit cache size.
 /// );
 /// assert_eq!(true_index, 6);
 /// assert_eq!(num_matches, 466);
@@ -434,6 +441,7 @@ pub fn recurse_index_search(
 ///     KernelMode::None,          // Disable kernelization.
 ///     &[Bound::Log, Bound::Int], // Enable some bounds.
 ///     Some(1),                   // Reconstuct one pathway.
+///     None,                      // Do not limit cache size.
 /// );
 /// assert!(index_bound >= true_index); // On timeout, index is an upper bound on the true value.
 /// assert_eq!(num_matches, 466);       // The number of matches is unaffected.
@@ -485,6 +493,7 @@ pub fn recurse_index_search(
 ///     KernelMode::None,
 ///     &[Bound::Log, Bound::Int],
 ///     Some(1),                   // Reconstuct one pathway.
+///     None,
 /// );
 /// let pathway_str = r#"digraph {
 ///     0 [ label = "{14}" ]
@@ -528,6 +537,7 @@ pub fn index_search(
     kernel_mode: KernelMode,
     bounds: &[Bound],
     max_pathways: Option<usize>,
+    cache_limit: Option<usize>,
 ) -> (u32, u32, usize, Vec<Pathway>, bool) {
     // Catch not-yet-implemented modes.
     if kernel_mode != KernelMode::None {
@@ -536,7 +546,7 @@ pub fn index_search(
 
     // Create the initial assembly state and memoization cache.
     let state = State::new(mol);
-    let mut cache = Cache::new(memoize_mode, canonize_mode);
+    let mut cache = Cache::new(cache_limit, memoize_mode, canonize_mode, mol);
 
     // Enumerate matches (i.e., pairs of edge-disjoint isomorphic fragments).
     let matches = Matches::new(mol, canonize_mode);
@@ -616,6 +626,7 @@ pub fn index(mol: &Molecule) -> u32 {
         KernelMode::None,
         &[Bound::Int, Bound::MatchableEdges],
         None, // Disable pathway reconstruction.
+        None, // Unlimited memory
     )
     .0
 }

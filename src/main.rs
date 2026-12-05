@@ -67,6 +67,13 @@ struct Cli {
     /// runtime overhead; disable for faster assembly index calculation.
     #[arg(long)]
     pathways: Option<usize>,
+
+    /// Limits the size of the memoization cache in MB. Omit (passes `None`) for no limit. This
+    /// parameter only limits the size of the cache; the total memory used by the program can grow
+    /// unbounded past the provided limit. The cache is the most memory-heavy part of the program,
+    /// so adding a small amount of headroom can limit the total memory usage in most cases.
+    #[arg(long)]
+    cache_limit: Option<usize>,
 }
 
 #[derive(Args, Debug)]
@@ -129,6 +136,7 @@ fn main() -> Result<()> {
         cli.kernel,
         boundlist,
         cli.pathways,
+        cli.cache_limit,
     );
 
     // Format the assembly index, marking it as an upper bound if search timed out.

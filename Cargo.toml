@@ -19,6 +19,9 @@ dashmap = "6.2.1"
 nauty-Traces-sys = "0.11.0"
 bitvec = "1.0.1"
 
+#EDIT: Add quick_cache
+quick_cache = "0.7"
+
 [dev-dependencies]
 criterion = "0.8.2"
 csv = "1.4.0"
