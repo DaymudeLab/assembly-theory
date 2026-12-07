@@ -152,22 +152,26 @@ impl Cache {
 
         // If memoization is enabled, get this assembly state's cache key.
         if let Some(cache_key) = self.key(mol, state) {
-            // Do all of the following atomically: Access the cache entry. If
-            // the cached entry has a worse index upper bound or later removal
-            // order than this state, or if it does not exist, then cache this
-            // state's values and return `false`. Otherwise, the cached entry
-            // preempts this assembly state, so return `true`.
-            if let EntryResult::Vacant(guard) = self.cache.entry(&cache_key, None, |_, val| {
-                if val.0 > state_index || val.1 > *removal_order {
-                    val.0 = state_index;
-                    val.1 = removal_order.clone();
-                } else {
+            // Do all of the following atomically: Access the cache entry. If the entry exists and,
+            // compared to this assembly state, has an equal or better index upper bound and an
+            // equal or earlier removal order, the cached entry preempts the state (return `true`).
+            // Otherwise, cache this state's values and return `false`.
+            match self.cache.entry(&cache_key, None, |_, val| {
+                if val.0 <= state_index && val.1 <= *removal_order {
                     result = true;
+                    EntryAction::Retain(())
+                } else {
+                    EntryAction::ReplaceWithGuard
                 }
-                EntryAction::Retain(())
             }) {
-                guard.insert((state_index, removal_order.clone())).unwrap();
-            }
+                EntryResult::Vacant(guard) => {
+                    guard.insert((state_index, removal_order.clone())).unwrap();
+                }
+                EntryResult::Replaced(guard, _) => {
+                    guard.insert((state_index, removal_order.clone())).unwrap();
+                }
+                _ => {}
+            };
         }
 
         result
