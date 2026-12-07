@@ -54,15 +54,15 @@ pub struct Cache {
 
 /// Custom weighting scheme for memoization cache items. The estimated overhead per item follows
 /// from <https://docs.rs/quick_cache/latest/quick_cache/#approximate-memory-usage>, and the item
-/// weight is its heap memory in bytes.
+/// weight is its allocated heap memory in bytes.
 #[derive(Clone)]
 struct ItemWeighter;
 const ITEM_OVERHEAD: usize = (size_of::<Vec<usize>>() + size_of::<(usize, Vec<usize>)>() + 21) * 3;
 
 impl Weighter<Vec<usize>, (usize, Vec<usize>)> for ItemWeighter {
     fn weight(&self, key: &Vec<usize>, val: &(usize, Vec<usize>)) -> u64 {
-        let key_heap = size_of::<usize>() * key.len();
-        let val_heap = size_of::<usize>() * val.1.len();
+        let key_heap = size_of::<usize>() * key.capacity();
+        let val_heap = size_of::<usize>() * val.1.capacity();
         (key_heap + val_heap + ITEM_OVERHEAD) as u64
     }
 }
