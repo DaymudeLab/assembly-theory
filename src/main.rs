@@ -37,6 +37,13 @@ struct Cli {
     #[arg(long)]
     timeout: Option<u64>,
 
+    /// Size limit of the memoization cache in MB (1,000,000 bytes) or `None` (default) for an
+    /// unbounded cache. This parameter does not limit the memory usage of the rest of the search
+    /// process, but the cache is its most memory-heavy data structure. Limiting the cache and
+    /// reserving a small margin will effectively limit the total memory usage in most cases.
+    #[arg(long)]
+    cache_limit: Option<usize>,
+
     /// Algorithm for graph canonization.
     #[arg(long, value_enum, default_value_t = CanonizeMode::TreeNauty)]
     canonize: CanonizeMode,
@@ -67,13 +74,6 @@ struct Cli {
     /// runtime overhead; disable for faster assembly index calculation.
     #[arg(long)]
     pathways: Option<usize>,
-
-    /// Limits the size of the memoization cache in MB. Omit (passes `None`) for no limit. This
-    /// parameter only limits the size of the cache; the total memory used by the program can grow
-    /// unbounded past the provided limit. The cache is the most memory-heavy part of the program,
-    /// so adding a small amount of headroom can limit the total memory usage in most cases.
-    #[arg(long)]
-    cache_limit: Option<usize>,
 }
 
 #[derive(Args, Debug)]
@@ -130,13 +130,13 @@ fn main() -> Result<()> {
     let (index, num_matches, states_searched, pathways, timed_out) = index_search(
         &mol,
         cli.timeout,
+        cli.cache_limit,
         cli.canonize,
         cli.parallel,
         cli.memoize,
         cli.kernel,
         boundlist,
         cli.pathways,
-        cli.cache_limit,
     );
 
     // Format the assembly index, marking it as an upper bound if search timed out.

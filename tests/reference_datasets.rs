@@ -74,12 +74,12 @@ fn test_reference_dataset(
         let (index, _, _, _, _) = index_search(
             &mol,
             None,
+            None,
             canonize_mode,
             parallel_mode,
             memoize_mode,
             kernel_mode,
             bounds,
-            None,
             None,
         );
 

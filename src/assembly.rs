@@ -303,6 +303,11 @@ pub fn recurse_index_search(
 /// stop after `timeout` milliseconds and return the best upper bound on the
 /// assembly index found so far.
 ///
+/// Assembly index search uses a *memoization cache* storing the results of previously-visited
+/// search states. Out-of-memory errors may occur if this cache grows too big, which is typically a
+/// concern only for large molecules. Use `cache_limit` to set the cache's maximum capacity in MB
+/// (1,000,000 bytes); otherwise, if `None`, the cache size is unbounded.
+///
 /// See [`CanonizeMode`], [`ParallelMode`], [`KernelMode`], and [`Bound`] for
 /// details on how to customize the algorithm. Notably, bounds are applied in
 /// the order they appear in the `bounds` slice. It is generally better to
@@ -312,10 +317,6 @@ pub fn recurse_index_search(
 /// reconstruct all such pathways from the completed search results if `max_pathways == 0` or at
 /// most `max_pathways` such pathways otherwise. Reconstructing minimum assembly pathways incurs a
 /// 5-20% runtime overhead; disable for faster assembly index calculation.
-///
-/// If `cache_limit` is `None`, memory usage of the memoization cache will be unbounded. Otherwise,
-/// an integer limit in MB can be provided. The total memory usage of the cache is computed by an
-/// estimate, so the limit will not be exact in most cases.
 ///
 /// The results returned are:
 /// - The molecule's `u32` assembly index (or an upper bound if timed out).
@@ -355,14 +356,14 @@ pub fn recurse_index_search(
 /// // like parallelism, memoization, kernelization, or bounding.
 /// let (slow_index, num_matches, states_searched, _, _) = index_search(
 ///     &anthracene,
-///     None,
-///     CanonizeMode::TreeNauty,
+///     None,                    // Do note set a search timeout.
+///     None,                    // Do not limit memoization cache size.
+///     CanonizeMode::TreeNauty, // Use default fragment canonization.
 ///     ParallelMode::None,      // Disable parallelism.
 ///     MemoizeMode::None,       // Disable memoization.
 ///     KernelMode::None,        // Disable kernelization.
 ///     &[],                     // Do not use any bounds.
-///     None,
-///     None,                    // Do not limit cache size.
+///     None,                    // Do not reconstruct assembly pathways.
 /// );
 /// assert_eq!(slow_index, 6);
 /// assert_eq!(num_matches, 466);
@@ -372,12 +373,12 @@ pub fn recurse_index_search(
 /// let (fast_index, num_matches, states_searched, _, _) = index_search(
 ///     &anthracene,
 ///     None,
+///     None,
 ///     CanonizeMode::TreeNauty,
 ///     ParallelMode::DepthOne,
 ///     MemoizeMode::CanonIndex,
 ///     KernelMode::None,
 ///     &[Bound::Log, Bound::Int],
-///     None,
 ///     None,
 /// );
 /// assert_eq!(fast_index, 6);
@@ -417,13 +418,13 @@ pub fn recurse_index_search(
 /// let (true_index, num_matches, states_searched, pathways, timed_out) = index_search(
 ///     &anthracene,
 ///     Some(10000),               // Set a 10 s timeout.
-///     CanonizeMode::TreeNauty,
+///     None,                      // Do not limit memoization cache size.
+///     CanonizeMode::TreeNauty,   // Use default fragment canonization.
 ///     ParallelMode::None,        // Disable parallelism.
 ///     MemoizeMode::None,         // Disable memoization.
 ///     KernelMode::None,          // Disable kernelization.
 ///     &[Bound::Log, Bound::Int], // Enable some bounds.
 ///     Some(1),                   // Reconstuct one pathway.
-///     None,                      // Do not limit cache size.
 /// );
 /// assert_eq!(true_index, 6);
 /// assert_eq!(num_matches, 466);
@@ -435,13 +436,13 @@ pub fn recurse_index_search(
 /// let (index_bound, num_matches, states_searched, pathways, timed_out) = index_search(
 ///     &anthracene,
 ///     Some(1),                   // Set a 1 ms timeout.
-///     CanonizeMode::TreeNauty,
+///     None,                      // Do not limit memoization cache size.
+///     CanonizeMode::TreeNauty,   // Use default fragment canonization.
 ///     ParallelMode::None,        // Disable parallelism.
 ///     MemoizeMode::None,         // Disable memoization.
 ///     KernelMode::None,          // Disable kernelization.
 ///     &[Bound::Log, Bound::Int], // Enable some bounds.
 ///     Some(1),                   // Reconstuct one pathway.
-///     None,                      // Do not limit cache size.
 /// );
 /// assert!(index_bound >= true_index); // On timeout, index is an upper bound on the true value.
 /// assert_eq!(num_matches, 466);       // The number of matches is unaffected.
@@ -487,13 +488,13 @@ pub fn recurse_index_search(
 /// let (_, _, _, pathways, _) = index_search(
 ///     &anthracene,
 ///     None,
+///     None,
 ///     CanonizeMode::TreeNauty,
 ///     ParallelMode::None,        // Disable parallelism for determinism.
 ///     MemoizeMode::CanonIndex,
 ///     KernelMode::None,
 ///     &[Bound::Log, Bound::Int],
 ///     Some(1),                   // Reconstuct one pathway.
-///     None,
 /// );
 /// let pathway_str = r#"digraph {
 ///     0 [ label = "{14}" ]
@@ -531,13 +532,13 @@ pub fn recurse_index_search(
 pub fn index_search(
     mol: &Molecule,
     timeout: Option<u64>,
+    cache_limit: Option<usize>,
     canonize_mode: CanonizeMode,
     parallel_mode: ParallelMode,
     memoize_mode: MemoizeMode,
     kernel_mode: KernelMode,
     bounds: &[Bound],
     max_pathways: Option<usize>,
-    cache_limit: Option<usize>,
 ) -> (u32, u32, usize, Vec<Pathway>, bool) {
     // Catch not-yet-implemented modes.
     if kernel_mode != KernelMode::None {
@@ -620,13 +621,13 @@ pub fn index(mol: &Molecule) -> u32 {
     index_search(
         mol,
         None, // Run without a timeout.
+        None, // Do not limit the size of the memoization cache.
         CanonizeMode::TreeNauty,
         ParallelMode::DepthOne,
         MemoizeMode::CanonIndex,
         KernelMode::None,
         &[Bound::Int, Bound::MatchableEdges],
         None, // Disable pathway reconstruction.
-        None, // Unlimited memory
     )
     .0
 }
