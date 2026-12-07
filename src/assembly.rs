@@ -546,7 +546,7 @@ pub fn index_search(
 
     // Create the initial assembly state and memoization cache.
     let state = State::new(mol);
-    let mut cache = Cache::new(cache_limit, memoize_mode, canonize_mode, mol);
+    let mut cache = Cache::new(mol, cache_limit, memoize_mode, canonize_mode);
 
     // Enumerate matches (i.e., pairs of edge-disjoint isomorphic fragments).
     let matches = Matches::new(mol, canonize_mode);

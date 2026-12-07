@@ -68,12 +68,12 @@ impl Weighter<Vec<usize>, (usize, Vec<usize>)> for ItemWeighter {
 }
 
 impl Cache {
-    /// Construct a new [`Cache`] with the specified modes and memory limit in MB (10^6 bytes).
+    /// Construct a new [`Cache`] with the specified memory limit in MB (10^6 bytes) and modes.
     pub fn new(
+        mol: &Molecule,
         cache_limit: Option<usize>,
         memoize_mode: MemoizeMode,
         canonize_mode: CanonizeMode,
-        mol: &Molecule,
     ) -> Self {
         // Upper bound the size of a single item in bytes. Besides its cache overhead, each item
         // consumes heap memory in the form of its two `Vec<usize>`s: its remaining and removed
