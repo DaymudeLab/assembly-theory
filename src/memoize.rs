@@ -52,6 +52,9 @@ pub struct Cache {
     next_id: Arc<AtomicUsize>,
 }
 
+/// Custom weighting scheme for memoization cache items. The estimated overhead per item follows
+/// from <https://docs.rs/quick_cache/latest/quick_cache/#approximate-memory-usage>, and the item
+/// weight is its heap memory in bytes.
 #[derive(Clone)]
 struct ItemWeighter;
 const ITEM_OVERHEAD: usize = (size_of::<Vec<usize>>() + size_of::<(usize, Vec<usize>)>() + 21) * 3;
@@ -79,7 +82,7 @@ impl Cache {
         let max_item_bytes = ITEM_OVERHEAD + size_of::<usize>() * mol.graph().edge_count() / 2;
 
         // Determine the memory limit in bytes. If no limit is given, set the limit to the maximum
-        // weight allowed by `quick_cache`.
+        // weight capacity allowed by `quick_cache`.
         let mem_limit_bytes: u64 = if let Some(mem_limit_mb) = cache_limit {
             mem_limit_mb as u64 * 1_000_000
         } else {
@@ -166,6 +169,7 @@ impl Cache {
                 guard.insert((state_index, removal_order.clone())).unwrap();
             }
         }
+
         result
     }
 }
