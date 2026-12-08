@@ -129,7 +129,14 @@ fn main() -> Result<()> {
     };
 
     // Parse the memoization cache size limit, if one was given.
-    let cache_limit = cli.cache_limit.map(|s| Byte::parse_str(s, true).unwrap());
+    let cache_limit = if let Some(cache_limit) = cli.cache_limit {
+        Some(
+            Byte::parse_str(&cache_limit, true)
+                .context(format!("Cannot parse cache_limit \"{cache_limit}\"."))?,
+        )
+    } else {
+        None
+    };
 
     // Call index calculation with all the various options.
     let (index, num_matches, states_searched, pathways, timed_out) = index_search(

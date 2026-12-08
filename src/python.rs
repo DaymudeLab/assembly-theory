@@ -66,7 +66,7 @@
 
 use std::str::FromStr;
 
-use byte_unit::Byte;
+use byte_unit::{Byte, ParseError};
 use pyo3::{
     exceptions::{PyOSError, PyValueError},
     prelude::*,
@@ -81,6 +81,25 @@ use crate::{
     loader::{parse_molfile_str, ParserError},
     memoize::MemoizeMode,
 };
+
+/// Implement a PyErr-compatible version of [`Byte::parse_str`].
+struct ByteParseError(ParseError);
+impl From<ByteParseError> for PyErr {
+    fn from(err: ByteParseError) -> PyErr {
+        PyValueError::new_err(format!("Cannot parse cache_limit: {}", err.0.to_string()))
+    }
+}
+
+impl From<ParseError> for ByteParseError {
+    fn from(err: ParseError) -> Self {
+        Self(err)
+    }
+}
+
+fn py_byte_parse_str(s: &str, ignore_case: bool) -> Result<Byte, ByteParseError> {
+    let byte = Byte::parse_str(s, ignore_case)?;
+    Ok(byte)
+}
 
 /// Implement a Python version of [`crate::loader::ParserError`].
 impl From<ParserError> for PyErr {
@@ -565,7 +584,11 @@ pub fn _index_search(
     let mol = parse_molfile_str(mol_block)?;
 
     // Parse the memoization cache size limit, if one was given.
-    let cache_limit = cache_limit.map(|s| Byte::parse_str(s, true).unwrap());
+    let cache_limit = if let Some(cache_limit) = cache_limit {
+        Some(py_byte_parse_str(cache_limit, true)?)
+    } else {
+        None
+    };
 
     // Parse the various modes and bound options.
     let canonize_mode = match PyCanonizeMode::from_str(canonize_str) {

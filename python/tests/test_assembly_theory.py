@@ -67,6 +67,7 @@ def test_index_search():
     (index, num_matches, states_searched, pathways, timed_out) = at.index_search(
         mol_block,
         timeout=None,
+        cache_limit=None,
         canonize_str="tree-nauty",
         parallel_str="none",  # Make states_searched deterministic.
         memoize_str="none",
@@ -131,6 +132,16 @@ def test_index_search_bad_molblock():
         at.index_search("This string is not the contents of a .mol file.")
 
     assert e.type is OSError
+
+
+def test_index_search_bad_cache_limit():
+    with open(osp.join("data", "checks", "anthracene.mol")) as f:
+        mol_block = f.read()
+
+    with pytest.raises(ValueError) as e:
+        at.index_search(mol_block, cache_limit="not-an-amount-of-bytes")
+
+    assert e.type is ValueError and "Cannot parse cache_limit" in str(e.value)
 
 
 def test_index_search_bad_canonize():
