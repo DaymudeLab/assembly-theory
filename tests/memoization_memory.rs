@@ -6,6 +6,8 @@ use std::{
     sync::{atomic::AtomicUsize, Arc},
 };
 
+use byte_unit::Byte;
+
 use assembly_theory::{
     assembly::{recurse_index_search, ParallelMode},
     bounds::Bound,
@@ -18,7 +20,7 @@ use assembly_theory::{
 };
 
 /// Test that [`index_search`] on the given molecule respects the given memoization cache limit.
-fn test_memoization_cache_limit(mol: &Molecule, cache_limit: usize) {
+fn test_memoization_cache_limit(mol: &Molecule, cache_limit: Byte) {
     // Set up all [`index_search`] data structures.
     let state = State::new(mol);
     let mut cache = Cache::new(
@@ -45,7 +47,7 @@ fn test_memoization_cache_limit(mol: &Molecule, cache_limit: usize) {
 
     // Verify that, at the end of the search process, the memoization cache size is at most the
     // user-provided limit.
-    assert!(cache.memory_used() <= cache_limit * 1_000_000);
+    assert!(cache.memory_used() <= cache_limit);
 }
 
 /// Test memory limitation on phospholipid2.
@@ -58,5 +60,5 @@ fn phospholipid2_memory() {
 
     // Typically, phospholipid2 uses ~19.2 MB for its memoization cache. A 10 MB limit should thus
     // be a real limit on the cache size.
-    test_memoization_cache_limit(&mol, 10);
+    test_memoization_cache_limit(&mol, Byte::parse_str("10 MB", true).unwrap());
 }

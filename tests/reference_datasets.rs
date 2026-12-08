@@ -2,6 +2,7 @@
 
 use std::{collections::HashMap, ffi::OsStr, fs, path::Path};
 
+use byte_unit::Byte;
 use csv::Reader;
 
 use assembly_theory::{
@@ -39,7 +40,7 @@ fn load_ma_index(dataset: &str) -> HashMap<String, u32> {
 
 fn test_reference_dataset(
     dataset: &str,
-    cache_limit: Option<usize>,
+    cache_limit: Option<Byte>,
     canonize_mode: CanonizeMode,
     parallel_mode: ParallelMode,
     memoize_mode: MemoizeMode,
@@ -220,7 +221,7 @@ fn memoize_bounds() {
 fn memoization_memory_limits() {
     test_reference_dataset(
         "coconut_55",
-        Some(1),
+        Some(Byte::parse_str("200 KB", true).unwrap()),
         CanonizeMode::TreeNauty,
         ParallelMode::DepthOne,
         MemoizeMode::CanonIndex,

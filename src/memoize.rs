@@ -6,6 +6,7 @@ use std::sync::{
 };
 
 use bit_set::BitSet;
+use byte_unit::Byte;
 use clap::ValueEnum;
 use dashmap::DashMap;
 use quick_cache::{
@@ -79,10 +80,10 @@ pub struct Cache {
 }
 
 impl Cache {
-    /// Construct a new [`Cache`] with the specified memory limit in MB (10^6 bytes) and modes.
+    /// Construct a new [`Cache`] with the specified memory limit (in [`Byte`]s) and modes.
     pub fn new(
         mol: &Molecule,
-        cache_limit: Option<usize>,
+        cache_limit: Option<Byte>,
         memoize_mode: MemoizeMode,
         canonize_mode: CanonizeMode,
     ) -> Self {
@@ -93,11 +94,10 @@ impl Cache {
         let max_item_bytes = ITEM_OVERHEAD + size_of::<usize>() * mol.graph().edge_count() / 2;
 
         // Set up a cache whose item weights depend on whether a size limit was given.
-        let cache = if let Some(mem_limit_mb) = cache_limit {
-            let mem_limit_bytes: u64 = mem_limit_mb as u64 * 1_000_000;
+        let cache = if let Some(cache_limit) = cache_limit {
             QuickCache::with_weighter(
-                (mem_limit_bytes / (max_item_bytes as u64)) as usize,
-                mem_limit_bytes,
+                (cache_limit.as_u64() / (max_item_bytes as u64)) as usize,
+                cache_limit.as_u64(),
                 WeightMode::Bytes,
             )
         } else {
@@ -200,12 +200,12 @@ impl Cache {
         result
     }
 
-    /// Return the total memory used by the memoization cache in bytes.
+    /// Return the total memory used by the memoization cache in [`Byte`]s.
     ///
     /// This includes both the memoization cache's data structures and the heap-allocated memory
     /// for key/value data. This *does not* include the other data structures in the [`Cache`],
     /// like the mapping of labelings or fragments to canonical IDs.
-    pub fn memory_used(&self) -> usize {
+    pub fn memory_used(&self) -> Byte {
         // Get the memory used (in bytes) by the cache's linked lists of value entries and the hash
         // table of keys to entry lists.
         let cache_memory = self.cache.memory_used();
@@ -219,6 +219,6 @@ impl Cache {
             .map(|(key, val)| size_of::<usize>() * (key.capacity() + val.1.capacity()))
             .sum::<usize>();
 
-        memory_used
+        Byte::from_u64(memory_used as u64)
     }
 }

@@ -9,6 +9,7 @@ use assembly_theory::{
     loader::parse_molfile_str,
     memoize::MemoizeMode,
 };
+use byte_unit::Byte;
 use clap::{Args, Parser};
 
 #[derive(Parser, Debug)]
@@ -37,12 +38,13 @@ struct Cli {
     #[arg(long)]
     timeout: Option<u64>,
 
-    /// Size limit of the memoization cache in MB (1,000,000 bytes) or `None` (default) for an
-    /// unbounded cache. This parameter does not limit the memory usage of the rest of the search
-    /// process, but the cache is its most memory-heavy data structure. Limiting the cache and
-    /// reserving a small margin will effectively limit the total memory usage in most cases.
+    /// Size limit of the memoization cache, or `None` (default) for an unbounded cache. Accepts
+    /// any byte units supported by [`byte-unit`](https://crates.io/crates/byte-unit), e.g., "4KB",
+    /// "123 MiB", "1.34 GB", etc. This parameter does not limit the memory used by the rest of the
+    /// search process, but the cache is its most memory-heavy data structure. Limiting the cache
+    /// and reserving a small margin will effectively limit the total memory usage in most cases.
     #[arg(long)]
-    cache_limit: Option<usize>,
+    cache_limit: Option<String>,
 
     /// Algorithm for graph canonization.
     #[arg(long, value_enum, default_value_t = CanonizeMode::TreeNauty)]
@@ -126,11 +128,14 @@ fn main() -> Result<()> {
         }) => &bounds.clone(),
     };
 
+    // Parse the memoization cache size limit, if one was given.
+    let cache_limit = cli.cache_limit.map(|s| Byte::parse_str(s, true).unwrap());
+
     // Call index calculation with all the various options.
     let (index, num_matches, states_searched, pathways, timed_out) = index_search(
         &mol,
         cli.timeout,
-        cli.cache_limit,
+        cache_limit,
         cli.canonize,
         cli.parallel,
         cli.memoize,

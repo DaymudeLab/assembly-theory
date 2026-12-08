@@ -31,6 +31,7 @@ use std::{
 };
 
 use bit_set::BitSet;
+use byte_unit::Byte;
 use clap::ValueEnum;
 use rayon::iter::{ParallelBridge, ParallelIterator};
 
@@ -305,8 +306,8 @@ pub fn recurse_index_search(
 ///
 /// Assembly index search uses a *memoization cache* storing the results of previously-visited
 /// search states. Out-of-memory errors may occur if this cache grows too big, which is typically a
-/// concern only for large molecules. Use `cache_limit` to set the cache's maximum capacity in MB
-/// (1,000,000 bytes); otherwise, if `None`, the cache size is unbounded.
+/// concern only for large molecules. Use `cache_limit` to set the cache's maximum capacity in
+/// [`Byte`]s; otherwise, if `None`, the cache size is unbounded.
 ///
 /// See [`CanonizeMode`], [`ParallelMode`], [`KernelMode`], and [`Bound`] for
 /// details on how to customize the algorithm. Notably, bounds are applied in
@@ -532,7 +533,7 @@ pub fn recurse_index_search(
 pub fn index_search(
     mol: &Molecule,
     timeout: Option<u64>,
-    cache_limit: Option<usize>,
+    cache_limit: Option<Byte>,
     canonize_mode: CanonizeMode,
     parallel_mode: ParallelMode,
     memoize_mode: MemoizeMode,

@@ -66,6 +66,7 @@
 
 use std::str::FromStr;
 
+use byte_unit::Byte;
 use pyo3::{
     exceptions::{PyOSError, PyValueError},
     prelude::*,
@@ -369,8 +370,8 @@ pub fn _index(mol_block: &str) -> PyResult<u32> {
 /// - `timeout`: An `int` duration in milliseconds after which search is
 ///   stopped and the best upper bound on the assembly index found so far is
 ///   returned, or `None` (default) if search is run to completion.
-/// - `cache_limit`: An `int` limit on the size of the memoization cache in MB (1,000,000 bytes),
-///   or `None` (default) for an unbounded cache.
+/// - `cache_limit`: A `str` limit on the size of the memoization cache, or `None` (default) for an
+///   unbounded cache. Accepts all [`Byte`] units, e.g., "4KB", "123 MiB", "1.34 GB", etc.
 /// - `canonize_str`: A canonization mode from [`"nauty"`, `"faulon"`,
 ///   `"tree-nauty"` (default), `"tree-faulon"`]. See [`CanonizeMode`] for
 ///   details.
@@ -552,7 +553,7 @@ pub fn _index(mol_block: &str) -> PyResult<u32> {
 pub fn _index_search(
     mol_block: &str,
     timeout: Option<u64>,
-    cache_limit: Option<usize>,
+    cache_limit: Option<&str>,
     canonize_str: &str,
     parallel_str: &str,
     memoize_str: &str,
@@ -562,6 +563,9 @@ pub fn _index_search(
 ) -> PyResult<(u32, u32, usize, Vec<String>, bool)> {
     // Parse the .mol file contents as a molecule::Molecule.
     let mol = parse_molfile_str(mol_block)?;
+
+    // Parse the memoization cache size limit, if one was given.
+    let cache_limit = cache_limit.map(|s| Byte::parse_str(s, true).unwrap());
 
     // Parse the various modes and bound options.
     let canonize_mode = match PyCanonizeMode::from_str(canonize_str) {
