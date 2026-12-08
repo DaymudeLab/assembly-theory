@@ -29,29 +29,6 @@ pub enum MemoizeMode {
     CanonIndex,
 }
 
-/// Struct for the memoization cache.
-#[derive(Clone)]
-pub struct Cache {
-    /// Memoization mode.
-    memoize_mode: MemoizeMode,
-    /// Canonization mode; only used with [`MemoizeMode::CanonIndex`].
-    canonize_mode: CanonizeMode,
-    /// A parallel-aware cache mapping keys (lists of usize canonical IDs) to
-    /// their assembly index upper bounds and match removal order.
-    #[allow(clippy::type_complexity)]
-    cache: Arc<QuickCache<Vec<usize>, (usize, Vec<usize>), WeightMode>>,
-    /// A parallel-aware map from canonical labelings to canonical IDs. Lists
-    /// of these IDs are used as memoization cache keys since usizes are much
-    /// faster to hash than canonical labelings.
-    labeling_to_id: Arc<DashMap<Labeling, usize>>,
-    /// A parallel-aware map from fragments to canonical IDs. Two fragments
-    /// have the same canonical ID iff they are isomorphic.
-    fragment_to_id: Arc<DashMap<BitSet, usize>>,
-    /// A parallel-aware counter for assigning a unique ID to the next unique
-    /// canonical labeling seen.
-    next_id: Arc<AtomicUsize>,
-}
-
 /// Weighting schemes for the memoization cache.
 #[derive(Clone, Copy)]
 enum WeightMode {
@@ -76,6 +53,29 @@ impl Weighter<Vec<usize>, (usize, Vec<usize>)> for WeightMode {
             }
         }
     }
+}
+
+/// Struct for the memoization cache.
+#[derive(Clone)]
+pub struct Cache {
+    /// Memoization mode.
+    memoize_mode: MemoizeMode,
+    /// Canonization mode; only used with [`MemoizeMode::CanonIndex`].
+    canonize_mode: CanonizeMode,
+    /// A parallel-aware cache mapping keys (lists of usize canonical IDs) to
+    /// their assembly index upper bounds and match removal order.
+    #[allow(clippy::type_complexity)]
+    cache: Arc<QuickCache<Vec<usize>, (usize, Vec<usize>), WeightMode>>,
+    /// A parallel-aware map from canonical labelings to canonical IDs. Lists
+    /// of these IDs are used as memoization cache keys since usizes are much
+    /// faster to hash than canonical labelings.
+    labeling_to_id: Arc<DashMap<Labeling, usize>>,
+    /// A parallel-aware map from fragments to canonical IDs. Two fragments
+    /// have the same canonical ID iff they are isomorphic.
+    fragment_to_id: Arc<DashMap<BitSet, usize>>,
+    /// A parallel-aware counter for assigning a unique ID to the next unique
+    /// canonical labeling seen.
+    next_id: Arc<AtomicUsize>,
 }
 
 impl Cache {
@@ -198,5 +198,27 @@ impl Cache {
         }
 
         result
+    }
+
+    /// Return the total memory used by the memoization cache in bytes.
+    ///
+    /// This includes both the memoization cache's data structures and the heap-allocated memory
+    /// for key/value data. This *does not* include the other data structures in the [`Cache`],
+    /// like the mapping of labelings or fragments to canonical IDs.
+    pub fn memory_used(&self) -> usize {
+        // Get the memory used (in bytes) by the cache's linked lists of value entries and the hash
+        // table of keys to entry lists.
+        let cache_memory = self.cache.memory_used();
+        let mut memory_used = cache_memory.entries + cache_memory.map;
+
+        // Add the heap-allocated memory used by the key/value `Vec`s. Each of these `Vec`'s length
+        // and capacity should be equal, but capacity reflects the actual heap allocation.
+        memory_used += self
+            .cache
+            .iter()
+            .map(|(key, val)| size_of::<usize>() * (key.capacity() + val.1.capacity()))
+            .sum::<usize>();
+
+        memory_used
     }
 }
