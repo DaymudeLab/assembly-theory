@@ -9,8 +9,8 @@ use bit_set::BitSet;
 use clap::ValueEnum;
 use dashmap::DashMap;
 use quick_cache::{
-    sync::{Cache as QuickCache, EntryAction, EntryResult},
-    Weighter,
+    sync::{Cache as QuickCache, DefaultLifecycle, EntryAction, EntryResult},
+    DefaultHashBuilder, OptionsBuilder, Weighter,
 };
 
 use crate::{
@@ -39,7 +39,7 @@ pub struct Cache {
     /// A parallel-aware cache mapping keys (lists of usize canonical IDs) to
     /// their assembly index upper bounds and match removal order.
     #[allow(clippy::type_complexity)]
-    cache: Arc<QuickCache<Vec<usize>, (usize, Vec<usize>), ItemWeighter>>,
+    cache: Arc<QuickCache<Vec<usize>, (usize, Vec<usize>), WeightMode>>,
     /// A parallel-aware map from canonical labelings to canonical IDs. Lists
     /// of these IDs are used as memoization cache keys since usizes are much
     /// faster to hash than canonical labelings.
@@ -52,18 +52,29 @@ pub struct Cache {
     next_id: Arc<AtomicUsize>,
 }
 
-/// Custom weighting scheme for memoization cache items. The estimated overhead per item follows
-/// from <https://docs.rs/quick_cache/latest/quick_cache/#approximate-memory-usage>, and the item
-/// weight is its allocated heap memory in bytes.
-#[derive(Clone)]
-struct ItemWeighter;
+/// Weighting schemes for the memoization cache.
+#[derive(Clone, Copy)]
+enum WeightMode {
+    /// Assign all items zero weight, rendering them permanent.
+    Zero,
+    /// Weight items by their total bytes (cache overhead + allocated heap memory).
+    Bytes,
+}
+
+/// The estimated cache overhead per item in bytes follows from
+/// <https://docs.rs/quick_cache/latest/quick_cache/#approximate-memory-usage>.
 const ITEM_OVERHEAD: usize = (size_of::<Vec<usize>>() + size_of::<(usize, Vec<usize>)>() + 21) * 3;
 
-impl Weighter<Vec<usize>, (usize, Vec<usize>)> for ItemWeighter {
+impl Weighter<Vec<usize>, (usize, Vec<usize>)> for WeightMode {
     fn weight(&self, key: &Vec<usize>, val: &(usize, Vec<usize>)) -> u64 {
-        let key_heap = size_of::<usize>() * key.capacity();
-        let val_heap = size_of::<usize>() * val.1.capacity();
-        (key_heap + val_heap + ITEM_OVERHEAD) as u64
+        match self {
+            Self::Zero => 0,
+            Self::Bytes => {
+                let key_heap = size_of::<usize>() * key.capacity();
+                let val_heap = size_of::<usize>() * val.1.capacity();
+                (key_heap + val_heap + ITEM_OVERHEAD) as u64
+            }
+        }
     }
 }
 
@@ -75,28 +86,40 @@ impl Cache {
         memoize_mode: MemoizeMode,
         canonize_mode: CanonizeMode,
     ) -> Self {
-        // Upper bound the size of a single item in bytes. Besides its cache overhead, each item
-        // consumes heap memory in the form of its two `Vec<usize>`s: its remaining and removed
-        // fragments. These two lists are disjoint and their summed length is never more than half
-        // the number of edges in the graph, since each fragment is at least size two.
+        // Upper bound the size of a single item in bytes. Besides its overhead, each item uses
+        // heap memory for its two `Vec<usize>`s: its remaining and removed fragments. These two
+        // lists are disjoint and their summed length is never more than half the number of edges
+        // in the graph, since each fragment is at least size two.
         let max_item_bytes = ITEM_OVERHEAD + size_of::<usize>() * mol.graph().edge_count() / 2;
 
-        // Determine the memory limit in bytes. If no limit is given, set the limit to the maximum
-        // weight capacity allowed by `quick_cache`.
-        let mem_limit_bytes: u64 = if let Some(mem_limit_mb) = cache_limit {
-            mem_limit_mb as u64 * 1_000_000
+        // Set up a cache whose item weights depend on whether a size limit was given.
+        let cache = if let Some(mem_limit_mb) = cache_limit {
+            let mem_limit_bytes: u64 = mem_limit_mb as u64 * 1_000_000;
+            QuickCache::with_weighter(
+                (mem_limit_bytes / (max_item_bytes as u64)) as usize,
+                mem_limit_bytes,
+                WeightMode::Bytes,
+            )
         } else {
-            u64::MAX
+            // Create an unbounded cache where every item is permanent (zero weight) and there are
+            // no ghost allocations (since there are no non-resident keys).
+            QuickCache::with_options(
+                OptionsBuilder::new()
+                    .estimated_items_capacity((u64::MAX / (max_item_bytes as u64)) as usize)
+                    .weight_capacity(u64::MAX)
+                    .ghost_allocation(0.0)
+                    .build()
+                    .unwrap(),
+                WeightMode::Zero,
+                DefaultHashBuilder::default(),
+                DefaultLifecycle::default(),
+            )
         };
 
         Self {
             memoize_mode,
             canonize_mode,
-            cache: Arc::new(QuickCache::with_weighter(
-                (mem_limit_bytes / (max_item_bytes as u64)) as usize,
-                mem_limit_bytes,
-                ItemWeighter,
-            )),
+            cache: Arc::new(cache),
             labeling_to_id: Arc::new(DashMap::<Labeling, usize>::new()),
             fragment_to_id: Arc::new(DashMap::<BitSet, usize>::new()),
             next_id: Arc::new(AtomicUsize::from(0)),
