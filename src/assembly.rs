@@ -459,7 +459,6 @@ pub fn recurse_index_search(
 /// #     assembly::{index_search, ParallelMode},
 /// #     bounds::Bound,
 /// #     canonize::CanonizeMode,
-/// #     kernels::KernelMode,
 /// #     loader::parse_molfile_str,
 /// #     memoize::MemoizeMode,
 /// # };
@@ -478,7 +477,6 @@ pub fn recurse_index_search(
 ///     CanonizeMode::TreeNauty,
 ///     ParallelMode::DepthOne,
 ///     MemoizeMode::CanonIndex,
-///     KernelMode::None,
 ///     &[Bound::Log, Bound::Int],
 ///     None,
 /// );

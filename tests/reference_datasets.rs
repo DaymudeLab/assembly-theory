@@ -217,7 +217,6 @@ fn memoization_memory_limits() {
         CanonizeMode::TreeNauty,
         ParallelMode::DepthOne,
         MemoizeMode::CanonIndex,
-        KernelMode::None,
         &[Bound::Int, Bound::MatchableEdges],
     );
 }
