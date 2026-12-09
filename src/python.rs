@@ -86,7 +86,7 @@ use crate::{
 struct ByteParseError(ParseError);
 impl From<ByteParseError> for PyErr {
     fn from(err: ByteParseError) -> PyErr {
-        PyValueError::new_err(format!("Cannot parse cache_limit: {}", err.0.to_string()))
+        PyValueError::new_err(format!("Cannot parse cache_limit: {}", err.0))
     }
 }
 
@@ -510,6 +510,37 @@ pub fn _index(mol_block: &str) -> PyResult<u32> {
 /// print(f"Pathways Reconstructed: {len(pathways)}")    # <= 1
 /// print(f"Timed Out:              {timed_out}")        # True
 /// ```
+///
+/// ## Setting a Memoization Cache Limit for Large Molecules
+///
+/// Assembly index search uses a *memoization cache* to store the results of previously-visited
+/// search states. Out-of-memory crashes can occur if too many states are added to this cache,
+/// which is typically only a concern for large molecules and/or inefficient search strategies. To
+/// limit the cache from growing too large, use the `cache_limit` parameter:
+/// ```custom,{class=language-python}
+/// (index, _, _, _, _) = at.index_search(
+///     mol_block,
+///     timeout=None,
+///     cache_limit="4 GB",         # Limit memoization cache size to 4 GB.
+///     canonize_str="tree-nauty",
+///     parallel_str="depth-one",
+///     memoize_str="canon-index",
+///     kernel_str="none",
+///     bound_strs=["log", "int"],
+///     max_pathways=None)
+/// print(f"Assembly Index: {index}")  # 6, unchanged
+/// ```
+///
+/// We use [`Byte::parse_str`] to parse the cache limit strings. It handles a comprehensive list of
+/// byte units (B, KB, MB, GB, KiB, MiB, etc.). See the
+/// [`byte-unit`](https://crates.io/crates/byte-unit) crate for details.
+///
+/// The `cache_limit` parameter only limits the size of the memoization cache, not the rest of the
+/// search process. Other data structures are still unbounded and theoretically may grow large
+/// enough to cause an out-of-memory crash. However, in our testing, the memoization cache is by
+/// far the largest data structure. Setting a reasonable `cache_limit` that leaves some small
+/// headroom for the rest of the algorithm will effectively limit the total memory usage in most
+/// cases.
 ///
 /// ## Reconstructing Minimum Assembly Pathways
 ///

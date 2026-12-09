@@ -357,7 +357,7 @@ pub fn recurse_index_search(
 /// // like parallelism, memoization, kernelization, or bounding.
 /// let (slow_index, num_matches, states_searched, _, _) = index_search(
 ///     &anthracene,
-///     None,                    // Do note set a search timeout.
+///     None,                    // Do not set a search timeout.
 ///     None,                    // Do not limit memoization cache size.
 ///     CanonizeMode::TreeNauty, // Use default fragment canonization.
 ///     ParallelMode::None,      // Disable parallelism.
@@ -453,6 +453,56 @@ pub fn recurse_index_search(
 /// # Ok(())
 /// # }
 /// ```
+///
+/// ## Setting a Memoization Cache Limit for Large Molecules
+///
+/// Assembly index search uses a *memoization cache* to store the results of previously-visited
+/// search states. Out-of-memory crashes can occur if too many states are added to this cache,
+/// which is typically only a concern for large molecules and/or inefficient search strategies. To
+/// limit the cache from growing too large, use the `cache_limit` parameter:
+/// ```
+/// # use std::{fs, path::PathBuf};
+/// # use assembly_theory::{
+/// #     assembly::{index_search, ParallelMode},
+/// #     bounds::Bound,
+/// #     canonize::CanonizeMode,
+/// #     kernels::KernelMode,
+/// #     loader::parse_molfile_str,
+/// #     memoize::MemoizeMode,
+/// # };
+/// use byte_unit::Byte;
+///
+/// # fn main() -> Result<(), std::io::Error> {
+/// # let path = PathBuf::from(format!("./data/checks/anthracene.mol"));
+/// # let molfile = fs::read_to_string(path)?;
+/// # let anthracene = parse_molfile_str(&molfile).expect("Parsing failure.");
+/// #
+/// let cache_limit = Byte::parse_str("4 GB", true).unwrap();
+/// let (index, _, _, _, _) = index_search(
+///     &anthracene,
+///     None,
+///     Some(cache_limit),          // Limit memoization cache size to 4 GB.
+///     CanonizeMode::TreeNauty,
+///     ParallelMode::DepthOne,
+///     MemoizeMode::CanonIndex,
+///     KernelMode::None,
+///     &[Bound::Log, Bound::Int],
+///     None,
+/// );
+/// assert_eq!(index, 6);  // The resulting assembly index is unchanged.
+/// # Ok(())
+/// # }
+/// ```
+///
+/// The [`Byte::parse_str`] function handles a comprehensive list of byte units (B, KB, MB, GB,
+/// KiB, MiB, etc.); see the [`byte-unit`](https://crates.io/crates/byte-unit) crate for details.
+///
+/// The `cache_limit` parameter only limits the size of the memoization cache, not the rest of the
+/// search process. Other data structures, like [`Matches`], are still unbounded and theoretically
+/// may grow large enough to cause an out-of-memory crash. However, in our testing, the memoization
+/// cache is by far the largest data structure. Setting a reasonable `cache_limit` that leaves some
+/// small headroom for the rest of the algorithm will effectively limit the total memory usage in
+/// most cases.
 ///
 /// ## Reconstructing Minimum Assembly Pathways
 ///
