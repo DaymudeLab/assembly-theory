@@ -31,6 +31,7 @@ use std::{
 };
 
 use bit_set::BitSet;
+use byte_unit::Byte;
 use clap::ValueEnum;
 use rayon::iter::{ParallelBridge, ParallelIterator};
 
@@ -303,6 +304,11 @@ pub fn recurse_index_search(
 /// stop after `timeout` milliseconds and return the best upper bound on the
 /// assembly index found so far.
 ///
+/// Assembly index search uses a *memoization cache* storing the results of previously-visited
+/// search states. Out-of-memory errors may occur if this cache grows too big, which is typically a
+/// concern only for large molecules. Use `cache_limit` to set the cache's maximum capacity in
+/// [`Byte`]s; otherwise, if `None`, the cache size is unbounded.
+///
 /// See [`CanonizeMode`], [`ParallelMode`], [`KernelMode`], and [`Bound`] for
 /// details on how to customize the algorithm. Notably, bounds are applied in
 /// the order they appear in the `bounds` slice. It is generally better to
@@ -351,13 +357,14 @@ pub fn recurse_index_search(
 /// // like parallelism, memoization, kernelization, or bounding.
 /// let (slow_index, num_matches, states_searched, _, _) = index_search(
 ///     &anthracene,
-///     None,
-///     CanonizeMode::TreeNauty,
+///     None,                    // Do not set a search timeout.
+///     None,                    // Do not limit memoization cache size.
+///     CanonizeMode::TreeNauty, // Use default fragment canonization.
 ///     ParallelMode::None,      // Disable parallelism.
 ///     MemoizeMode::None,       // Disable memoization.
 ///     KernelMode::None,        // Disable kernelization.
 ///     &[],                     // Do not use any bounds.
-///     None,
+///     None,                    // Do not reconstruct assembly pathways.
 /// );
 /// assert_eq!(slow_index, 6);
 /// assert_eq!(num_matches, 466);
@@ -366,6 +373,7 @@ pub fn recurse_index_search(
 /// // Repeat the calculation with parallelism, memoization, and some bounds.
 /// let (fast_index, num_matches, states_searched, _, _) = index_search(
 ///     &anthracene,
+///     None,
 ///     None,
 ///     CanonizeMode::TreeNauty,
 ///     ParallelMode::DepthOne,
@@ -411,7 +419,8 @@ pub fn recurse_index_search(
 /// let (true_index, num_matches, states_searched, pathways, timed_out) = index_search(
 ///     &anthracene,
 ///     Some(10000),               // Set a 10 s timeout.
-///     CanonizeMode::TreeNauty,
+///     None,                      // Do not limit memoization cache size.
+///     CanonizeMode::TreeNauty,   // Use default fragment canonization.
 ///     ParallelMode::None,        // Disable parallelism.
 ///     MemoizeMode::None,         // Disable memoization.
 ///     KernelMode::None,          // Disable kernelization.
@@ -428,7 +437,8 @@ pub fn recurse_index_search(
 /// let (index_bound, num_matches, states_searched, pathways, timed_out) = index_search(
 ///     &anthracene,
 ///     Some(1),                   // Set a 1 ms timeout.
-///     CanonizeMode::TreeNauty,
+///     None,                      // Do not limit memoization cache size.
+///     CanonizeMode::TreeNauty,   // Use default fragment canonization.
 ///     ParallelMode::None,        // Disable parallelism.
 ///     MemoizeMode::None,         // Disable memoization.
 ///     KernelMode::None,          // Disable kernelization.
@@ -443,6 +453,56 @@ pub fn recurse_index_search(
 /// # Ok(())
 /// # }
 /// ```
+///
+/// ## Setting a Memoization Cache Limit for Large Molecules
+///
+/// Assembly index search uses a *memoization cache* to store the results of previously-visited
+/// search states. Out-of-memory crashes can occur if too many states are added to this cache,
+/// which is typically only a concern for large molecules and/or inefficient search strategies. To
+/// limit the cache from growing too large, use the `cache_limit` parameter:
+/// ```
+/// # use std::{fs, path::PathBuf};
+/// # use assembly_theory::{
+/// #     assembly::{index_search, ParallelMode},
+/// #     bounds::Bound,
+/// #     canonize::CanonizeMode,
+/// #     kernels::KernelMode,
+/// #     loader::parse_molfile_str,
+/// #     memoize::MemoizeMode,
+/// # };
+/// use byte_unit::Byte;
+///
+/// # fn main() -> Result<(), std::io::Error> {
+/// # let path = PathBuf::from(format!("./data/checks/anthracene.mol"));
+/// # let molfile = fs::read_to_string(path)?;
+/// # let anthracene = parse_molfile_str(&molfile).expect("Parsing failure.");
+/// #
+/// let cache_limit = Byte::parse_str("4 GB", true).unwrap();
+/// let (index, _, _, _, _) = index_search(
+///     &anthracene,
+///     None,
+///     Some(cache_limit),          // Limit memoization cache size to 4 GB.
+///     CanonizeMode::TreeNauty,
+///     ParallelMode::DepthOne,
+///     MemoizeMode::CanonIndex,
+///     KernelMode::None,
+///     &[Bound::Log, Bound::Int],
+///     None,
+/// );
+/// assert_eq!(index, 6);  // The resulting assembly index is unchanged.
+/// # Ok(())
+/// # }
+/// ```
+///
+/// The [`Byte::parse_str`] function handles a comprehensive list of byte units (B, KB, MB, GB,
+/// KiB, MiB, etc.); see the [`byte-unit`](https://crates.io/crates/byte-unit) crate for details.
+///
+/// The `cache_limit` parameter only limits the size of the memoization cache, not the rest of the
+/// search process. Other data structures, like [`Matches`], are still unbounded and theoretically
+/// may grow large enough to cause an out-of-memory crash. However, in our testing, the memoization
+/// cache is by far the largest data structure. Setting a reasonable `cache_limit` that leaves some
+/// small headroom for the rest of the algorithm will effectively limit the total memory usage in
+/// most cases.
 ///
 /// ## Reconstructing Minimum Assembly Pathways
 ///
@@ -478,6 +538,7 @@ pub fn recurse_index_search(
 /// // Reconstruct a minimum assembly pathway discovered during search.
 /// let (_, _, _, pathways, _) = index_search(
 ///     &anthracene,
+///     None,
 ///     None,
 ///     CanonizeMode::TreeNauty,
 ///     ParallelMode::None,        // Disable parallelism for determinism.
@@ -522,6 +583,7 @@ pub fn recurse_index_search(
 pub fn index_search(
     mol: &Molecule,
     timeout: Option<u64>,
+    cache_limit: Option<Byte>,
     canonize_mode: CanonizeMode,
     parallel_mode: ParallelMode,
     memoize_mode: MemoizeMode,
@@ -536,7 +598,7 @@ pub fn index_search(
 
     // Create the initial assembly state and memoization cache.
     let state = State::new(mol);
-    let mut cache = Cache::new(memoize_mode, canonize_mode);
+    let mut cache = Cache::new(mol, cache_limit, memoize_mode, canonize_mode);
 
     // Enumerate matches (i.e., pairs of edge-disjoint isomorphic fragments).
     let matches = Matches::new(mol, canonize_mode);
@@ -610,6 +672,7 @@ pub fn index(mol: &Molecule) -> u32 {
     index_search(
         mol,
         None, // Run without a timeout.
+        None, // Do not limit the size of the memoization cache.
         CanonizeMode::TreeNauty,
         ParallelMode::DepthOne,
         MemoizeMode::CanonIndex,

@@ -18,6 +18,8 @@ rayon = "1.12.0"
 dashmap = "6.2.1"
 nauty-Traces-sys = "0.11.0"
 bitvec = "1.0.1"
+quick_cache = "0.7"
+byte-unit = "5.2.6"
 
 [dev-dependencies]
 criterion = "0.8.2"

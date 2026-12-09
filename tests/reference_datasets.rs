@@ -2,6 +2,7 @@
 
 use std::{collections::HashMap, ffi::OsStr, fs, path::Path};
 
+use byte_unit::Byte;
 use csv::Reader;
 
 use assembly_theory::{
@@ -39,6 +40,7 @@ fn load_ma_index(dataset: &str) -> HashMap<String, u32> {
 
 fn test_reference_dataset(
     dataset: &str,
+    cache_limit: Option<Byte>,
     canonize_mode: CanonizeMode,
     parallel_mode: ParallelMode,
     memoize_mode: MemoizeMode,
@@ -74,6 +76,7 @@ fn test_reference_dataset(
         let (index, _, _, _, _) = index_search(
             &mol,
             None,
+            cache_limit,
             canonize_mode,
             parallel_mode,
             memoize_mode,
@@ -108,6 +111,7 @@ fn canonization() {
     for canonize_mode in [CanonizeMode::Nauty, CanonizeMode::TreeNauty] {
         test_reference_dataset(
             "gdb13_1201",
+            None,
             canonize_mode,
             ParallelMode::None,
             MemoizeMode::None,
@@ -136,6 +140,7 @@ fn memoization() {
     ] {
         test_reference_dataset(
             "gdb13_1201",
+            None,
             canonize_mode,
             ParallelMode::DepthOne,
             memoize_mode,
@@ -161,6 +166,7 @@ fn individual_bounds() {
     ] {
         test_reference_dataset(
             "checks",
+            None,
             CanonizeMode::TreeNauty,
             ParallelMode::DepthOne,
             MemoizeMode::None,
@@ -175,6 +181,7 @@ fn individual_bounds() {
 fn all_bounds() {
     test_reference_dataset(
         "coconut_55",
+        None,
         CanonizeMode::TreeNauty,
         ParallelMode::DepthOne,
         MemoizeMode::None,
@@ -194,6 +201,7 @@ fn all_bounds() {
 fn memoize_bounds() {
     test_reference_dataset(
         "coconut_55",
+        None,
         CanonizeMode::TreeNauty,
         ParallelMode::DepthOne,
         MemoizeMode::CanonIndex,
@@ -205,5 +213,19 @@ fn memoize_bounds() {
             Bound::VecSmallFrags,
             Bound::MatchableEdges,
         ],
+    );
+}
+
+/// Test the usage of memoization cache size limitation.
+#[test]
+fn memoization_memory_limits() {
+    test_reference_dataset(
+        "coconut_55",
+        Some(Byte::parse_str("200 KB", true).unwrap()),
+        CanonizeMode::TreeNauty,
+        ParallelMode::DepthOne,
+        MemoizeMode::CanonIndex,
+        KernelMode::None,
+        &[Bound::Int, Bound::MatchableEdges],
     );
 }

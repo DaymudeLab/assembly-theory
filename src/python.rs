@@ -66,6 +66,7 @@
 
 use std::str::FromStr;
 
+use byte_unit::{Byte, ParseError};
 use pyo3::{
     exceptions::{PyOSError, PyValueError},
     prelude::*,
@@ -80,6 +81,25 @@ use crate::{
     loader::{parse_molfile_str, ParserError},
     memoize::MemoizeMode,
 };
+
+/// Implement a PyErr-compatible version of [`Byte::parse_str`].
+struct ByteParseError(ParseError);
+impl From<ByteParseError> for PyErr {
+    fn from(err: ByteParseError) -> PyErr {
+        PyValueError::new_err(format!("Cannot parse cache_limit: {}", err.0))
+    }
+}
+
+impl From<ParseError> for ByteParseError {
+    fn from(err: ParseError) -> Self {
+        Self(err)
+    }
+}
+
+fn py_byte_parse_str(s: &str, ignore_case: bool) -> Result<Byte, ByteParseError> {
+    let byte = Byte::parse_str(s, ignore_case)?;
+    Ok(byte)
+}
 
 /// Implement a Python version of [`crate::loader::ParserError`].
 impl From<ParserError> for PyErr {
@@ -369,6 +389,8 @@ pub fn _index(mol_block: &str) -> PyResult<u32> {
 /// - `timeout`: An `int` duration in milliseconds after which search is
 ///   stopped and the best upper bound on the assembly index found so far is
 ///   returned, or `None` (default) if search is run to completion.
+/// - `cache_limit`: A `str` limit on the size of the memoization cache, or `None` (default) for an
+///   unbounded cache. Accepts all [`Byte`] units, e.g., "4KB", "123 MiB", "1.34 GB", etc.
 /// - `canonize_str`: A canonization mode from [`"nauty"`, `"faulon"`,
 ///   `"tree-nauty"` (default), `"tree-faulon"`]. See [`CanonizeMode`] for
 ///   details.
@@ -416,6 +438,7 @@ pub fn _index(mol_block: &str) -> PyResult<u32> {
 /// (slow_index, num_matches, states_searched, _, _) = at.index_search(
 ///     mol_block,
 ///     timeout=None,
+///     cache_limit=None,
 ///     canonize_str="tree-nauty",
 ///     parallel_str="none",        # Disable parallelism.
 ///     memoize_str="none",         # Disable memoization.
@@ -430,6 +453,7 @@ pub fn _index(mol_block: &str) -> PyResult<u32> {
 /// (fast_index, num_matches, states_searched, _, _) = at.index_search(
 ///     mol_block,
 ///     timeout=None,
+///     cache_limit=None,
 ///     canonize_str="tree-nauty",
 ///     parallel_str="depth-one",   # Enable parallelism.
 ///     memoize_str="canon-index",  # Enable memoization.
@@ -456,6 +480,7 @@ pub fn _index(mol_block: &str) -> PyResult<u32> {
 /// (true_index, num_matches, states_searched, pathways, timed_out) = at.index_search(
 ///     mol_block,
 ///     timeout=10000,              # Set a 10 s timeout.
+///     cache_limit=None,           # Do not limit memoization cache size.
 ///     canonize_str="tree-nauty",
 ///     parallel_str="none",        # Disable parallelism.
 ///     memoize_str="none",         # Disable memoization.
@@ -472,6 +497,7 @@ pub fn _index(mol_block: &str) -> PyResult<u32> {
 /// (index_bound, num_matches, states_searched, pathways, timed_out) = at.index_search(
 ///     mol_block,
 ///     timeout=1,                  # Set a 1 ms timeout.
+///     cache_limit=None,           # Do not limit memoization cache size.
 ///     canonize_str="tree-nauty",
 ///     parallel_str="none",        # Disable parallelism.
 ///     memoize_str="none",         # Disable memoization.
@@ -484,6 +510,37 @@ pub fn _index(mol_block: &str) -> PyResult<u32> {
 /// print(f"Pathways Reconstructed: {len(pathways)}")    # <= 1
 /// print(f"Timed Out:              {timed_out}")        # True
 /// ```
+///
+/// ## Setting a Memoization Cache Limit for Large Molecules
+///
+/// Assembly index search uses a *memoization cache* to store the results of previously-visited
+/// search states. Out-of-memory crashes can occur if too many states are added to this cache,
+/// which is typically only a concern for large molecules and/or inefficient search strategies. To
+/// limit the cache from growing too large, use the `cache_limit` parameter:
+/// ```custom,{class=language-python}
+/// (index, _, _, _, _) = at.index_search(
+///     mol_block,
+///     timeout=None,
+///     cache_limit="4 GB",         # Limit memoization cache size to 4 GB.
+///     canonize_str="tree-nauty",
+///     parallel_str="depth-one",
+///     memoize_str="canon-index",
+///     kernel_str="none",
+///     bound_strs=["log", "int"],
+///     max_pathways=None)
+/// print(f"Assembly Index: {index}")  # 6, unchanged
+/// ```
+///
+/// We use [`Byte::parse_str`] to parse the cache limit strings. It handles a comprehensive list of
+/// byte units (B, KB, MB, GB, KiB, MiB, etc.). See the
+/// [`byte-unit`](https://crates.io/crates/byte-unit) crate for details.
+///
+/// The `cache_limit` parameter only limits the size of the memoization cache, not the rest of the
+/// search process. Other data structures are still unbounded and theoretically may grow large
+/// enough to cause an out-of-memory crash. However, in our testing, the memoization cache is by
+/// far the largest data structure. Setting a reasonable `cache_limit` that leaves some small
+/// headroom for the rest of the algorithm will effectively limit the total memory usage in most
+/// cases.
 ///
 /// ## Reconstructing Minimum Assembly Pathways
 ///
@@ -507,6 +564,7 @@ pub fn _index(mol_block: &str) -> PyResult<u32> {
 /// (_, _, _, pathways, _) = at.index_search(
 ///     mol_block,
 ///     timeout=None,
+///     cache_limit=None,
 ///     canonize_str="tree-nauty",
 ///     parallel_str="none",        # Disable parallelism for determinism.
 ///     memoize_str="canon-index",
@@ -540,11 +598,12 @@ pub fn _index(mol_block: &str) -> PyResult<u32> {
 /// #
 /// ```
 #[pyfunction(name = "index_search")]
-#[pyo3(signature = (mol_block, timeout=None, canonize_str="tree-nauty", parallel_str="depth-one", memoize_str="canon-index", kernel_str="none", bound_strs=vec!["int".to_string(), "matchable-edges".to_string()], max_pathways=None), text_signature = "(mol_block, timeout=None, canonize_str=\"tree-nauty\", parallel_str=\"depth-one\", memoize_str=\"canon-index\", kernel_str=\"none\", bound_strs=[\"int\", \"matchable-edges\"], max_pathways=None)")]
+#[pyo3(signature = (mol_block, timeout=None, cache_limit=None, canonize_str="tree-nauty", parallel_str="depth-one", memoize_str="canon-index", kernel_str="none", bound_strs=vec!["int".to_string(), "matchable-edges".to_string()], max_pathways=None), text_signature = "(mol_block, timeout=None, cache_limit=None, canonize_str=\"tree-nauty\", parallel_str=\"depth-one\", memoize_str=\"canon-index\", kernel_str=\"none\", bound_strs=[\"int\", \"matchable-edges\"], max_pathways=None)")]
 #[allow(clippy::too_many_arguments)]
 pub fn _index_search(
     mol_block: &str,
     timeout: Option<u64>,
+    cache_limit: Option<&str>,
     canonize_str: &str,
     parallel_str: &str,
     memoize_str: &str,
@@ -554,6 +613,13 @@ pub fn _index_search(
 ) -> PyResult<(u32, u32, usize, Vec<String>, bool)> {
     // Parse the .mol file contents as a molecule::Molecule.
     let mol = parse_molfile_str(mol_block)?;
+
+    // Parse the memoization cache size limit, if one was given.
+    let cache_limit = if let Some(cache_limit) = cache_limit {
+        Some(py_byte_parse_str(cache_limit, true)?)
+    } else {
+        None
+    };
 
     // Parse the various modes and bound options.
     let canonize_mode = match PyCanonizeMode::from_str(canonize_str) {
@@ -588,6 +654,7 @@ pub fn _index_search(
     let (index, num_matches, states_searched, pathways, timed_out) = index_search(
         &mol,
         timeout,
+        cache_limit,
         canonize_mode,
         parallel_mode,
         memoize_mode,
