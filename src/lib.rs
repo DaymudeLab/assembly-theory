@@ -49,13 +49,11 @@ pub mod molecule;
 pub mod assembly;
 pub mod bounds;
 pub mod canonize;
-pub mod kernels;
 pub mod matches;
 pub mod memoize;
 mod nauty;
 pub mod pathway;
 pub mod state;
-mod vf3;
 
 // Python wrapper.
 #[cfg(feature = "python")]
