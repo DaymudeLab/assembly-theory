@@ -31,7 +31,7 @@ pub enum MemoizeMode {
 }
 
 /// Weighting schemes for the memoization cache.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum WeightMode {
     /// Assign all items zero weight, rendering them permanent.
     Zero,
@@ -63,6 +63,8 @@ pub struct Cache {
     memoize_mode: MemoizeMode,
     /// Canonization mode; only used with [`MemoizeMode::CanonIndex`].
     canonize_mode: CanonizeMode,
+    /// Cache item weighting scheme.
+    weight_mode: WeightMode,
     /// A parallel-aware cache mapping keys (lists of usize canonical IDs) to
     /// their assembly index upper bounds and match removal order.
     #[allow(clippy::type_complexity)]
@@ -94,31 +96,38 @@ impl Cache {
         let max_item_bytes = ITEM_OVERHEAD + size_of::<usize>() * mol.graph().edge_count() / 2;
 
         // Set up a cache whose item weights depend on whether a size limit was given.
-        let cache = if let Some(cache_limit) = cache_limit {
-            QuickCache::with_weighter(
-                (cache_limit.as_u64() / (max_item_bytes as u64)) as usize,
-                cache_limit.as_u64(),
+        let (weight_mode, cache) = if let Some(cache_limit) = cache_limit {
+            (
                 WeightMode::Bytes,
+                QuickCache::with_weighter(
+                    (cache_limit.as_u64() / (max_item_bytes as u64)) as usize,
+                    cache_limit.as_u64(),
+                    WeightMode::Bytes,
+                ),
             )
         } else {
             // Create an unbounded cache where every item is permanent (zero weight) and there are
             // no ghost allocations (since there are no non-resident keys).
-            QuickCache::with_options(
-                OptionsBuilder::new()
-                    .estimated_items_capacity((u64::MAX / (max_item_bytes as u64)) as usize)
-                    .weight_capacity(u64::MAX)
-                    .ghost_allocation(0.0)
-                    .build()
-                    .unwrap(),
+            (
                 WeightMode::Zero,
-                DefaultHashBuilder::default(),
-                DefaultLifecycle::default(),
+                QuickCache::with_options(
+                    OptionsBuilder::new()
+                        .estimated_items_capacity((u64::MAX / (max_item_bytes as u64)) as usize)
+                        .weight_capacity(u64::MAX)
+                        .ghost_allocation(0.0)
+                        .build()
+                        .unwrap(),
+                    WeightMode::Zero,
+                    DefaultHashBuilder::default(),
+                    DefaultLifecycle::default(),
+                ),
             )
         };
 
         Self {
             memoize_mode,
             canonize_mode,
+            weight_mode,
             cache: Arc::new(cache),
             labeling_to_id: Arc::new(DashMap::<Labeling, usize>::new()),
             fragment_to_id: Arc::new(DashMap::<BitSet, usize>::new()),
@@ -175,22 +184,35 @@ impl Cache {
 
         // If memoization is enabled, get this assembly state's cache key.
         if let Some(cache_key) = self.key(mol, state) {
-            // Do all of the following atomically: Access the cache entry. If the entry exists and,
-            // compared to this assembly state, has an equal or better index upper bound and an
-            // equal or earlier removal order, the cached entry preempts the state (return `true`).
-            // Otherwise, cache this state's values and return `false`.
+            // Use the cache's entry functions to access and update atomically.
             match self.cache.entry(&cache_key, None, |_, val| {
                 if val.0 <= state_index && val.1 <= *removal_order {
+                    // The entry exists and preempts the assembly state; i.e., it has an equal or
+                    // better assembly index upper bound and an equal or earlier removal order.
                     result = true;
                     EntryAction::Retain(())
+                } else if self.weight_mode == WeightMode::Zero
+                    || val.1.capacity() >= removal_order.len()
+                {
+                    // The entry exists and the assembly state has a better assembly index upper
+                    // bound or an earlier removal order. Moreover, caching this state's values
+                    // will not increase the entry's weight, so it is safe to update in place.
+                    val.0 = state_index;
+                    val.1.clone_from(removal_order);
+                    EntryAction::Retain(())
                 } else {
+                    // The entry exists and the assembly state's values should be cached. Doing so
+                    // will increase the entry's weight, necessitating a replacement to trigger the
+                    // eviction loop in case insertion violates the weight capacity.
                     EntryAction::ReplaceWithGuard
                 }
             }) {
                 EntryResult::Vacant(guard) => {
+                    // The entry did not exist, so cache the state's values.
                     guard.insert((state_index, removal_order.clone())).unwrap();
                 }
                 EntryResult::Replaced(guard, _) => {
+                    // The entry did exist but needs to be replaced (see above `ReplaceWithGuard`).
                     guard.insert((state_index, removal_order.clone())).unwrap();
                 }
                 _ => {}
